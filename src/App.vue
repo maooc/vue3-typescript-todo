@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { ElRadioGroup, ElRadioButton, ElCard, ElEmpty } from 'element-plus'
+import { ElRadioGroup, ElRadioButton, ElCard, ElEmpty, ElInput, ElCheckbox, ElButton, ElMessage, ElTag } from 'element-plus'
+import { Search } from '@element-plus/icons-vue'
 import { useTaskStore } from './stores/taskStore'
 import AddTask from './components/AddTask.vue'
 import TodoItem from './components/TodoItem.vue'
-import type { TaskCategory, FilterCategory } from './types'
+import type { TaskCategory, FilterCategory, Priority } from './types'
 
 const taskStore = useTaskStore()
 
@@ -19,8 +20,14 @@ const progressPercent = computed(() => {
   return Math.round((taskStore.completedCount / taskStore.totalCount) * 100)
 })
 
-function handleAddTask(title: string, category: TaskCategory) {
-  taskStore.addTask(title, category)
+const isAllSelected = computed(() => {
+  return taskStore.filteredTasks.length > 0 && 
+    taskStore.selectedCount === taskStore.filteredTasks.length
+})
+
+function handleAddTask(title: string, category: TaskCategory, priority: Priority, dueDate?: number) {
+  taskStore.addTask(title, category, priority, dueDate)
+  ElMessage.success('任务添加成功')
 }
 
 function handleToggleTask(id: string) {
@@ -29,16 +36,44 @@ function handleToggleTask(id: string) {
 
 function handleDeleteTask(id: string) {
   taskStore.deleteTask(id)
+  ElMessage.success('任务已删除')
 }
 
-function handleUpdateTask(id: string, title: string, category: TaskCategory) {
-  taskStore.updateTask(id, { title, category })
+function handleUpdateTask(id: string, title: string, category: TaskCategory, priority: Priority, dueDate?: number) {
+  taskStore.updateTask(id, { title, category, priority, dueDate })
+  ElMessage.success('任务已更新')
 }
 
 function handleFilterChange(value: string | number | boolean | undefined) {
   if (value === 'all' || value === 'work' || value === 'personal') {
     taskStore.setFilter(value)
   }
+}
+
+function handleSearch(value: string) {
+  taskStore.setSearchKeyword(value)
+}
+
+function handleSelectTask(id: string) {
+  taskStore.toggleSelect(id)
+}
+
+function handleSelectAll() {
+  taskStore.selectAll()
+}
+
+function handleBatchComplete() {
+  taskStore.batchComplete()
+  ElMessage.success('已批量标记完成')
+}
+
+function handleBatchDelete() {
+  taskStore.batchDelete()
+  ElMessage.success('已批量删除')
+}
+
+function handleClearSelection() {
+  taskStore.clearSelection()
 }
 </script>
 
@@ -59,6 +94,15 @@ function handleFilterChange(value: string | number | boolean | undefined) {
         </div>
       </template>
 
+      <div class="reminder-bar" v-if="taskStore.urgentTasks.length > 0 || taskStore.overdueTasks.length > 0">
+        <el-tag v-if="taskStore.overdueTasks.length > 0" type="danger" class="reminder-tag">
+          过期任务：{{ taskStore.overdueTasks.length }} 个
+        </el-tag>
+        <el-tag v-if="taskStore.urgentTasks.length > 0" type="warning" class="reminder-tag">
+          即将到期：{{ taskStore.urgentTasks.length }} 个
+        </el-tag>
+      </div>
+
       <AddTask @add="handleAddTask" />
 
       <div class="filter-bar">
@@ -74,6 +118,38 @@ function handleFilterChange(value: string | number | boolean | undefined) {
             {{ option.label }}
           </el-radio-button>
         </el-radio-group>
+        <el-input
+          v-model="taskStore.searchKeyword"
+          :prefix-icon="Search"
+          placeholder="搜索任务..."
+          class="search-input"
+          clearable
+          @input="handleSearch"
+        />
+      </div>
+
+      <div class="batch-bar" v-if="taskStore.filteredTasks.length > 0">
+        <el-checkbox
+          :model-value="isAllSelected"
+          @change="handleSelectAll"
+          class="select-all-checkbox"
+        >
+          全选
+        </el-checkbox>
+        <span class="selected-count" v-if="taskStore.hasSelected">
+          已选择 {{ taskStore.selectedCount }} 项
+        </span>
+        <div class="batch-actions" v-if="taskStore.hasSelected">
+          <el-button size="small" type="primary" @click="handleBatchComplete">
+            标记完成
+          </el-button>
+          <el-button size="small" type="danger" @click="handleBatchDelete">
+            删除
+          </el-button>
+          <el-button size="small" @click="handleClearSelection">
+            取消选择
+          </el-button>
+        </div>
       </div>
 
       <div class="task-list">
@@ -82,9 +158,11 @@ function handleFilterChange(value: string | number | boolean | undefined) {
             v-for="task in taskStore.filteredTasks"
             :key="task.id"
             :task="task"
+            :selected="taskStore.selectedIds.has(task.id)"
             @toggle="handleToggleTask"
             @delete="handleDeleteTask"
             @update="handleUpdateTask"
+            @select="handleSelectTask"
           />
         </template>
         <el-empty v-else description="暂无任务" />
@@ -108,7 +186,7 @@ body {
 }
 
 .app-container {
-  max-width: 640px;
+  max-width: 720px;
   margin: 0 auto;
 }
 
@@ -142,8 +220,49 @@ body {
   width: 100px;
 }
 
-.filter-bar {
+.reminder-bar {
+  display: flex;
+  gap: 8px;
   margin-bottom: 16px;
+  flex-wrap: wrap;
+}
+
+.reminder-tag {
+  cursor: pointer;
+}
+
+.filter-bar {
+  display: flex;
+  gap: 12px;
+  margin-bottom: 16px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.search-input {
+  width: 200px;
+}
+
+.batch-bar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 12px;
+  background: #f5f7fa;
+  border-radius: 8px;
+  margin-bottom: 16px;
+  flex-wrap: wrap;
+}
+
+.selected-count {
+  font-size: 14px;
+  color: #409eff;
+}
+
+.batch-actions {
+  display: flex;
+  gap: 8px;
+  margin-left: auto;
 }
 
 .task-list {
@@ -166,6 +285,25 @@ body {
 
   .progress {
     flex: 1;
+  }
+
+  .filter-bar {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .search-input {
+    width: 100%;
+  }
+
+  .batch-bar {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .batch-actions {
+    margin-left: 0;
+    width: 100%;
   }
 }
 </style>
