@@ -1,10 +1,14 @@
 export type TaskCategory = 'work' | 'personal'
 
+export type TaskPriority = 'high' | 'medium' | 'low'
+
 export interface Task {
   id: string
   title: string
   completed: boolean
   category: TaskCategory
+  priority: TaskPriority
+  dueDate: number | null
   createdAt: number
 }
 
